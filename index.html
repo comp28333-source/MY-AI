@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;">
+<title>PortableAI</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#1d2330;color:#e2e8f0;height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#1f2634;box-shadow:0 6px 16px #11151d,inset 0 1px 0 rgba(255,255,255,.07);display:flex;justify-content:space-between;align-items:center;gap:6px;z-index:2}
+.h-left,.h-right{display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;box-shadow:0 0 6px #ef4444;flex-shrink:0}
+.dot.on{background:#22c55e;box-shadow:0 0 6px #22c55e}
+.badge{font-size:11px;padding:4px 8px;border-radius:12px;background:#1d2330;color:#7dd3fc;box-shadow:inset 2px 2px 5px #12161f,inset -2px -2px 5px #293142;white-space:nowrap}
+nav{display:flex;gap:10px;padding:10px 12px;background:#1d2330}
+nav button{flex:1;padding:10px;background:#1f2634;border:none;border-radius:14px;color:#94a3b8;font-weight:600;cursor:pointer;box-shadow:4px 4px 9px #12161f,-4px -4px 9px #2a3345;transition:.15s}
+nav button.active{color:#38bdf8;box-shadow:inset 4px 4px 8px #12161f,inset -4px -4px 8px #2a3345}
+main{flex:1;overflow:hidden;display:flex;flex-direction:column}
+.tab{display:none;flex:1;flex-direction:column;overflow:hidden;padding:10px 12px;gap:10px}
+.tab.active{display:flex}
+#chat-log,#mem-list,#bak-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:6px}
+.msg{padding:12px 14px;border-radius:18px;max-width:90%;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.45}
+.msg.user{align-self:flex-end;background:linear-gradient(145deg,#2b6ef6,#1d4ed8);color:#fff;box-shadow:5px 5px 12px #11151d,-3px -3px 9px #2a3345}
+.msg.assistant{align-self:flex-start;background:#202736;box-shadow:5px 5px 12px #12161f,-4px -4px 10px #2a3345}
+.msg.queued{opacity:.85;border:1px dashed #f59e0b}
+.steps{font-size:12px;color:#fbbf24;background:#181d28;padding:10px;border-radius:14px;white-space:pre-wrap;box-shadow:inset 3px 3px 7px #10131b,inset -3px -3px 7px #242b3a}
+.approve,.cfg{background:#24211b;border-radius:16px;padding:12px;display:none;flex-direction:column;gap:8px;box-shadow:6px 6px 14px #11151d,-4px -4px 10px #2e2920,inset 0 0 0 1px rgba(245,158,11,.35)}
+.cfg{background:#202736;margin:8px 12px 0;box-shadow:6px 6px 14px #11151d,-4px -4px 10px #2a3345,inset 0 0 0 1px rgba(56,189,248,.25)}
+.approve pre{background:#151922;padding:10px;border-radius:12px;max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap;box-shadow:inset 4px 4px 9px #0c0f15,inset -3px -3px 7px #202634}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,textarea,select{background:#181d28;color:#f8fafc;border:none;border-radius:14px;padding:10px 12px;font-size:14px;width:100%;outline:none;box-shadow:inset 4px 4px 8px #10131b,inset -3px -3px 7px #262e3e}
+select{width:auto;max-width:130px;padding:6px 8px;font-size:11px}
+button.btn{padding:10px 14px;border:none;border-radius:14px;background:linear-gradient(145deg,#2b6ef6,#1d4ed8);color:#fff;font-weight:600;cursor:pointer;box-shadow:4px 4px 9px #11151d,-3px -3px 8px #2a3345;transition:.12s}
+button.btn:active{transform:translateY(1px);box-shadow:inset 3px 3px 7px rgba(0,0,0,.45)}
+button.ok{background:linear-gradient(145deg,#22c55e,#15803d)} button.warn{background:linear-gradient(145deg,#f59e0b,#b45309)} button.err{background:linear-gradient(145deg,#ef4444,#b91c1c)} button.sm{padding:6px 10px;font-size:12px}
+.card{background:#202736;border-radius:16px;padding:12px;font-size:13px;white-space:pre-wrap;box-shadow:5px 5px 12px #12161f,-4px -4px 10px #2a3345}
+</style>
+</head>
+<body>
+<header>
+  <div class="h-left"><span id="net-dot" class="dot"></span><strong>PortableAI</strong></div>
+  <div class="h-right">
+    <select id="model-sel" onchange="setModel(this.value)">
+      <option value="gemini-4-hydrogen">G4 Hydrogen</option><option value="gemini-4-neon">G4 Neon</option>
+      <option value="gemini-4-carbon">G4 Carbon</option><option value="gemini-3.5-flash-lite">G3.5 Lite</option>
+    </select>
+    <span id="status" class="badge">Офлайн</span>
+    <button class="btn sm" onclick="toggleCfg()">⚙</button>
+  </div>
+</header>
+<div id="cfg-box" class="cfg">
+  <strong style="font-size:13px">URL сервера (для APK укажите адрес сервера):</strong>
+  <input id="srv-url" placeholder="http://127.0.0.1:8090 или https://blik.lol">
+  <div class="row">
+    <button class="btn ok sm" onclick="saveCfg()">Сохранить</button>
+    <button class="btn warn sm" onclick="syncQueue()">Синхр. очередь</button>
+    <button class="btn err sm" onclick="clearCache()">Сброс кэша</button>
+  </div>
+</div>
+<nav>
+  <button class="active" onclick="showTab('chat',this)">Чат</button>
+  <button onclick="showTab('mem',this)">Память</button>
+  <button onclick="showTab('bak',this)">Бэкапы</button>
+</nav>
+<main>
+  <section id="tab-chat" class="tab active">
+    <div id="chat-log"></div>
+    <div id="live-steps" class="steps" style="display:none"></div>
+    <div id="approve-box" class="approve">
+      <strong id="app-title"></strong><pre id="app-details"></pre>
+      <div class="row"><button class="btn ok" onclick="sendApprove('y')">Разрешить</button><button id="app-all" class="btn warn" onclick="sendApprove('a')">Всегда в сессии</button><button class="btn err" onclick="sendApprove('n')">Отклонить</button></div>
+    </div>
+    <div class="row" style="flex-wrap:nowrap"><input id="msg-in" placeholder="Задача или вопрос..." onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Отправить</button></div>
+  </section>
+  <section id="tab-mem" class="tab">
+    <div class="row" style="flex-wrap:nowrap"><input id="mem-q" placeholder="Поиск в памяти..."><button class="btn" onclick="loadMem()">Найти</button></div>
+    <div class="row"><input id="learn-t" placeholder="Тема урока"><input id="learn-c" placeholder="Факт или правило"><button class="btn ok" onclick="learnFact()">Обучить</button></div>
+    <div id="mem-list"></div>
+  </section>
+  <section id="tab-bak" class="tab">
+    <div class="row"><button class="btn" onclick="loadBaks()">Обновить</button><button class="btn warn" onclick="runTests()">Тесты</button><button class="btn err" onclick="rollback('HEAD~1')">Откат</button></div>
+    <div id="bak-list"></div>
+  </section>
+</main>
+<script>
+const LS=localStorage;
+let lastSig="",curAppId=null,isOnline=false,syncing=false;
+function getCache(k,d){try{return JSON.parse(LS.getItem("pai_"+k))??d}catch{return d}}
+function setCache(k,v){try{LS.setItem("pai_"+k,JSON.stringify(v))}catch{}}
+function getBase(){const s=(LS.getItem("pai_srv")||"").trim().replace(/\/+$/,"");if(s)return s;return(location.protocol==="file:"||(location.hostname==="localhost"&&!location.port))?"http://127.0.0.1:8090":"";}
+async function api(u,d,ms=4000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(getBase()+u,d!==undefined?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d),signal:c.signal}:{signal:c.signal});if(!r.ok)throw new Error(r.status);return await r.json();}finally{clearTimeout(t)}}
+function setOnline(on){isOnline=on;document.getElementById("net-dot").className=on?"dot on":"dot";}
+function toggleCfg(){const b=document.getElementById("cfg-box");b.style.display=b.style.display==="flex"?"none":"flex";document.getElementById("srv-url").value=getBase();}
+function saveCfg(){LS.setItem("pai_srv",document.getElementById("srv-url").value.trim().replace(/\/+$/,""));document.getElementById("cfg-box").style.display="none";poll();}
+function clearCache(){["chat","mem","baks","q_chat","q_learn"].forEach(k=>LS.removeItem("pai_"+k));lastSig="";renderChat();loadMem();loadBaks();alert("Кэш очищен");}
+function showTab(id,b){document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));document.getElementById("tab-"+id).classList.add("active");b.classList.add("active");if(id==="mem")loadMem();if(id==="bak")loadBaks();}
+function offlineSearch(q){const ws=q.toLowerCase().split(/\s+/).filter(x=>x.length>1),all=[...getCache("q_learn",[]),...getCache("mem",[])];return all.filter(x=>!ws.length||ws.some(w=>(x.topic+" "+x.content).toLowerCase().includes(w))).slice(0,15);}
+async function syncQueue(){
+  if(syncing)return;syncing=true;
+  try{
+    let ql=getCache("q_learn",[]);
+    while(ql.length){await api("/api/learn",{topic:ql[0].topic,content:ql[0].content});ql.shift();setCache("q_learn",ql);}
+    let qc=getCache("q_chat",[]);
+    if(qc.length){const r=await api("/api/chat",{text:qc[0].text});if(r.ok){qc.shift();setCache("q_chat",qc);}}
+  }catch{}finally{syncing=false;}
+}
+function renderChat(err=""){
+  const eps=getCache("chat",[]),qc=getCache("q_chat",[]),om=getCache("off_msgs",[]),sig=JSON.stringify([eps.length,eps.at(-1)?.content||"",qc.length,om.length,err,isOnline]);
+  if(sig===lastSig)return; lastSig=sig;
+  const log=document.getElementById("chat-log"); log.innerHTML="";
+  eps.forEach(m=>{const d=document.createElement("div");d.className="msg "+m.role;d.textContent=m.content;log.appendChild(d);});
+  qc.forEach(m=>{const d=document.createElement("div");d.className="msg user queued";d.textContent="[В очереди] "+m.text;log.appendChild(d);});
+  om.forEach(m=>{const d=document.createElement("div");d.className="msg assistant queued";d.textContent=m.content;log.appendChild(d);});
+  if(err){const d=document.createElement("div");d.className="msg assistant";d.style.border="1px solid #dc2626";d.textContent="Ошибка: "+err;log.appendChild(d);}
+  log.scrollTop=log.scrollHeight;
+}
+async function poll(){
+  try{
+    const s=await api("/api/status"); setOnline(true); setCache("chat",s.episodes||[]);
+    if(!getCache("q_chat",[]).length)setCache("off_msgs",[]);
+    document.getElementById("status").textContent=s.pending?"Ждёт разрешения":(s.busy?"Думает...":"Онлайн | "+s.commit);
+    if(s.model){const ms=document.getElementById("model-sel");if(![...ms.options].some(o=>o.value===s.model)){const o=document.createElement("option");o.value=o.textContent=s.model;ms.appendChild(o);}ms.value=s.model;}
+    renderChat(s.last_error||"");
+    const st=document.getElementById("live-steps"); st.style.display=s.steps.length?"block":"none"; st.textContent=s.steps.join("\n");
+    const ab=document.getElementById("approve-box");
+    if(s.pending){curAppId=s.pending.id;ab.style.display="flex";document.getElementById("app-title").textContent=s.pending.title;document.getElementById("app-details").textContent=s.pending.details||"";document.getElementById("app-all").style.display=s.pending.session_key?"inline-block":"none";}
+    else{curAppId=null;ab.style.display="none";}
+    if(!s.busy&&(getCache("q_chat",[]).length||getCache("q_learn",[]).length))syncQueue();
+  }catch{setOnline(false);document.getElementById("status").textContent="Офлайн (кэш)";document.getElementById("approve-box").style.display="none";renderChat();}
+}
+async function sendMsg(){
+  const i=document.getElementById("msg-in"),t=i.value.trim();if(!t)return;i.value="";
+  try{const r=await api("/api/chat",{text:t});if(r.ok){poll();return;}}catch{}
+  const qc=getCache("q_chat",[]);qc.push({text:t});setCache("q_chat",qc);
+  const hits=offlineSearch(t),om=getCache("off_msgs",[]);
+  om.push({content:hits.length?"[Офлайн из кэша памяти]\n"+hits.map(h=>`• ${h.topic}: ${h.content}`).join("\n"):"[Офлайн] В очереди, отправится при связи с сервером."});
+  setCache("off_msgs",om);renderChat();
+}
+async function sendApprove(d){if(!curAppId)return;try{await api("/api/approve",{id:curAppId,decision:d});poll();}catch{alert("Сервер недоступен");}}
+async function setModel(m){try{await api("/api/model",{model:m});poll();}catch{alert("Смена модели доступна онлайн");}}
+async function loadMem(){
+  const q=document.getElementById("mem-q").value,box=document.getElementById("mem-list");let items=[];
+  try{const r=await api("/api/memory?q="+encodeURIComponent(q));items=r.items||[];if(!q)setCache("mem",items);}catch{items=offlineSearch(q);}
+  box.innerHTML="";items.forEach(x=>{const d=document.createElement("div");d.className="card";d.textContent=`[${x.id||"офлайн"}|${x.source||"cache"}] ${x.topic}: ${x.content}`;box.appendChild(d);});
+}
+async function learnFact(){
+  const t=document.getElementById("learn-t"),c=document.getElementById("learn-c"),tv=t.value.trim(),cv=c.value.trim();if(!tv||!cv)return;t.value="";c.value="";
+  try{await api("/api/learn",{topic:tv,content:cv});}catch{const ql=getCache("q_learn",[]);ql.push({topic:tv,content:cv,source:"офлайн"});setCache("q_learn",ql);}
+  loadMem();
+}
+async function loadBaks(){
+  const box=document.getElementById("bak-list");let r;
+  try{r=await api("/api/snapshots");setCache("baks",r);}catch{r=getCache("baks",{items:[],diff:"Офлайн (нет кэша)"});}
+  box.innerHTML="";const df=document.createElement("div");df.className="card";df.textContent="Последний diff:\n"+(r.diff||"");box.appendChild(df);
+  (r.items||[]).forEach(line=>{const ref=line.split(" ")[0],d=document.createElement("div");d.className="card row";d.style.justifyContent="space-between";const sp=document.createElement("span");sp.textContent=line;const bt=document.createElement("button");bt.className="btn err sm";bt.textContent="Откат";bt.onclick=()=>rollback(ref);d.append(sp,bt);box.appendChild(d);});
+}
+async function rollback(ref){if(!confirm("Откатить проект к "+ref+"?"))return;try{const r=await api("/api/rollback",{ref});alert(r.message);loadBaks();poll();}catch{alert("Откат доступен только онлайн");}}
+async function runTests(){try{const r=await api("/api/tests",{});alert((r.ok?"OK\n":"FAIL\n")+r.output);}catch{alert("Тесты доступны только онлайн");}}
+document.addEventListener("deviceready",poll);renderChat();setInterval(poll,1200);poll();
+</script>
+</body>
+</html>
