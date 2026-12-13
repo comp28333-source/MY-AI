@@ -1,0 +1,73 @@
+name: Build myAI APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Cordova globally
+        run: npm install -g cordova
+
+      - name: Restore persistent debug keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > ~/.android/debug.keystore
+          fi
+
+      - name: Create Cordova project and build APK
+        run: |
+          cordova create my-app my.myAI.app myAI
+          cd my-app
+          RUN_NUM=${{ github.run_number }}
+          VERSION_CODE=$((10000 + RUN_NUM))
+          sed -i "s/version=\"1.0.0\"/version=\"1.0.${RUN_NUM}\" android-versionCode=\"${VERSION_CODE}\"/" config.xml
+          cordova platform add android
+          cp ../index.html www/index.html
+
+          mkdir -p res/screen/android
+          node -e '
+            const fs = require("fs");
+            const png1x1Transparent = Buffer.from(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
+              "base64"
+            );
+            fs.writeFileSync("res/screen/android/transparent.png", png1x1Transparent);
+          '
+
+          if [ -f "../icon.png" ]; then
+            cp ../icon.png icon.png
+            sed -i '/<\/widget>/i \    <icon src="icon.png" />' config.xml
+          fi
+
+          sed -i '/<\/widget>/i \    <preference name="SplashScreenDelay" value="0" />' config.xml
+          sed -i '/<\/widget>/i \    <platform name="android"><preference name="AndroidWindowSplashScreenAnimatedIcon" value="res/screen/android/transparent.png" /><preference name="AndroidWindowSplashScreenBackground" value="#212730" /></platform>' config.xml
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' platforms/android/app/src/main/AndroidManifest.xml
+
+          cordova build android
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: myAI-apk
+          path: my-app/platforms/android/app/build/outputs/apk/debug/app-debug.apk
